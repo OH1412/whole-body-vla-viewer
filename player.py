@@ -235,7 +235,7 @@ def close_renderer(renderer):
 
 
 class RobotScene:
-    def __init__(self, robot, path):
+    def __init__(self, robot, path, *, joint_names=None):
         self.robot = robot
         self.path = Path(path).resolve()
         # Build an in-memory scene with absolute asset paths, leaving the model untouched.
@@ -278,12 +278,12 @@ class RobotScene:
                       material="phuma_floor_mat", group="2")
         self.model = mujoco.MjModel.from_xml_string(ET.tostring(root, encoding="unicode"))
         self.data = mujoco.MjData(self.model)
-        self.joint_names = JOINTS[robot]
+        self.joint_names = JOINTS[robot] if joint_names is None else joint_names
         addresses = []
         for name in self.joint_names:
             jid = mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_JOINT, name)
             if jid < 0:
-                raise ValueError(f"Model {self.path} is missing PHUMA joint {name}")
+                raise ValueError(f"Model {self.path} is missing joint {name}")
             if int(self.model.jnt_type[jid]) not in (int(mujoco.mjtJoint.mjJNT_HINGE),
                                                     int(mujoco.mjtJoint.mjJNT_SLIDE)):
                 raise ValueError(f"Expected a scalar joint: {name}")

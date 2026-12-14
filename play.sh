@@ -17,7 +17,7 @@ fi
 export VLA_DATA_ROOT="${VLA_DATA_ROOT:-$PWD}"
 entry=player.py
 imports='import numpy, mujoco, glfw, tkinter; from PIL import Image, ImageTk'
-if [[ $# == 0 || ${1:-} == --review || ${1:-} == --tactile ]]; then
+if [[ $# == 0 || ${1:-} == --review || ${1:-} == --tactile || ${1:-} == --humano ]]; then
     entry=review.py
     if [[ ${1:-} == --review ]]; then shift; fi
     if [[ -f "$player_dir/.deps-path" ]]; then

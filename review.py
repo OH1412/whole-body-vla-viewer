@@ -1,4 +1,4 @@
-"""Three-dataset motion review desktop."""
+"""Multi-dataset motion review desktop."""
 import argparse
 import fcntl
 import json
@@ -18,7 +18,9 @@ import zipfile
 import numpy as np
 from PIL import Image, ImageTk
 from player import RobotScene, resolve_model
-from viewer_paths import CACHE, EVERY, HERE, PHUMA_ZIP, ROOT, SEED, available_sources
+from viewer_paths import CACHE, EVERY, HERE, HUMANO, PHUMA_ZIP, ROOT, SEED, available_sources
+from review_humano import SOURCE as HUMANO_NAME, HumanoEpisode, JOINT_NAMES, model_path
+from review_humano_ui import HumanoPanel
 from review_data import Archive, Entry, Episode, VideoEpisode, NAMES, RobotRecord, Shelves, Skeleton
 from review_move import curate
 from review_catalog import Catalog, GRADES, PATH_FIELDS, SOURCES, clip_id, episode_key
@@ -39,7 +41,7 @@ def videos(path):
 
 
 class Review:
-    def __init__(self, root, library=None, catalog=None, tactile_episode=None):
+    def __init__(self, root, library=None, catalog=None, tactile_episode=None, humano=False):
         self.root = root
         self.catalog = catalog or Catalog(ROOT/"统一分类")
         self.queue = self.index_target = self.clay = None
@@ -79,15 +81,19 @@ class Review:
         ttk.Label(header,text="动作审核台",style="Title.TLabel").pack(side="left",padx=(0,30))
         available = available_sources()
         default = next((n for n, ok in zip(NAMES, available) if ok), NAMES[0])
+        if humano or (not any(available) and (HUMANO/"data").is_dir()):
+            default = HUMANO_NAME
         self.source = tk.StringVar(value=default)
         self.tabs = {}
-        for name in NAMES:
+        for name in (*NAMES, HUMANO_NAME):
             def switch(n=name):
                 self.source.set(n)
                 self.change_source()
             self.tabs[name] = self.button(header,name,switch)
-        ttk.Button(header,text="文件夹管理",command=self.shelf).pack(side="right")
-        ttk.Button(header,text="统一分类与质量复审",command=self.open_queue,style="Primary.TButton").pack(side="right",padx=6)
+        self.folder_button = ttk.Button(header,text="文件夹管理",command=self.shelf)
+        self.folder_button.pack(side="right")
+        self.review_button = ttk.Button(header,text="统一分类与质量复审",command=self.open_queue,style="Primary.TButton")
+        self.review_button.pack(side="right",padx=6)
         pane = tk.PanedWindow(root,orient="horizontal",bg=ui.PAGE,bd=0,sashwidth=10,
                               sashrelief="flat",showhandle=False)
         pane.pack(fill="both",expand=True,padx=16,pady=(14,8))
@@ -95,6 +101,7 @@ class Review:
         heading = ui.heading(left,"动作库")
         ttk.Button(heading,text="重置筛选",width=8,command=self.reset_library_filters).pack(side="right")
         filters = ttk.Frame(left,padding=(12,2))
+        self.standard_filters = filters
         filters.pack(fill="x")
         filters.columnconfigure(1,weight=1)
         self.library_filters = {}
@@ -114,13 +121,14 @@ class Review:
                 self.library_filters[key]=box
                 box.bind("<<ComboboxSelected>>",lambda _,key=key:self.library_filter_changed(key))
         bar = ttk.Frame(left,padding=(12,5)); bar.pack(fill="x")
+        self.search_bar = bar
         self.query = ttk.Entry(bar,width=10); self.query.pack(side="left",fill="x",expand=True)
         self.query.bind("<Return>", lambda _: self.change_view())
         self.button(bar,"筛选",self.change_view)
         self.props_only = tk.BooleanVar()
         self.prop_filter = ttk.Checkbutton(left,text="仅有道具标注",variable=self.props_only,command=self.change_view)
         lib = ttk.Frame(left,padding=(10,6)); lib.pack(fill="both",expand=True)
-        self.listbox = tk.Listbox(lib,width=18,exportselection=False,bg=ui.INPUT,fg=ui.TEXT,
+        self.listbox = tk.Listbox(lib,width=18,height=1,exportselection=False,bg=ui.INPUT,fg=ui.TEXT,
                                 selectbackground=ui.HOVER,selectforeground=ui.CYAN,
                                 highlightthickness=0,bd=0,activestyle="none",font=(ui.FONT,10))
         scroll = ttk.Scrollbar(lib,command=self.listbox.yview)
@@ -146,7 +154,7 @@ class Review:
                           ("通道图",self.toggle_channels),("人体表面",self.toggle_clay)]:
             self.extras[title] = ttk.Button(stagebar,text=title,command=fn)
         self.extras["人体表面"].configure(text="显示骨架")
-        self.canvas = tk.Canvas(stage,bg=ui.INPUT,highlightthickness=0)
+        self.canvas = tk.Canvas(stage,bg=ui.INPUT,highlightthickness=0,height=1,width=1)
         self.canvas.pack(fill="both",expand=True,padx=1)
         self.canvas.bind("<Configure>",lambda _:self.resize_stage())
         details = ttk.Frame(stage,padding=(14,8)); details.pack(fill="x")
@@ -165,6 +173,7 @@ class Review:
         self.note_track.bind("<Configure>",lambda _:self.draw_note())
         controls = ttk.Frame(stage,padding=(12,2,12,12)); controls.pack(fill="x")
         self.transport = controls
+        self.humano = HumanoPanel(self, left, stage)
         self.objects = ObjectPanel(stage,controls)
         self.last_note = None
         self.play_button = self.button(controls,"▶  播放",self.toggle,"Primary.TButton")
@@ -181,7 +190,7 @@ class Review:
         self.inspect.state(["disabled"])
         self.view_revision = 0
         tk.Label(root,textvariable=self.status,bg=ui.PAGE,fg=ui.MUTED,font=(ui.FONT,9),
-                 anchor="w").pack(fill="x",padx=17,pady=(0,8))
+                 anchor="w").pack(before=pane,side="bottom",fill="x",padx=17,pady=(0,8))
         root.protocol("WM_DELETE_WINDOW",self.close)
         self.tactile_target = None
         if tactile_episode is not None:
@@ -231,6 +240,10 @@ class Review:
             try:
                 if not view_only or (revision == self.view_revision and self.index_target is None):
                     finished(future.result())
+                elif not future.exception():
+                    stale = future.result()
+                    if isinstance(stale, tuple) and stale and isinstance(stale[0], HumanoEpisode):
+                        stale[0].close()
             except Exception as exc:
                 if not (failed and failed()):
                     self.status.set(str(exc))
@@ -268,6 +281,9 @@ class Review:
 
     def reset_library_filters(self):
         self.query.delete(0,"end")
+        if self.source.get() == HUMANO_NAME:
+            self.humano.reset()
+            return
         self.props_only.set(False)
         self.library_filters['grade'].set('全部')
         self.update_library_choices(reset=True)
@@ -277,6 +293,8 @@ class Review:
         return {k:box.get() for k,box in self.library_filters.items() if box.get()!='全部'}
 
     def catalog_changed(self, new_snapshot=False):
+        if self.source.get() == HUMANO_NAME:
+            return
         self.show_quality()
         if new_snapshot:
             self.update_library_choices()
@@ -286,6 +304,24 @@ class Review:
             self.show_page(self.page)
 
     def change_source(self, target=None, start_frame=0):
+        name = self.source.get()
+        for tab_name,tab in self.tabs.items():
+            tab.configure(style="Active.TButton" if tab_name == name else "TButton")
+        if getattr(self, "previous_source", name) != name:
+            self.query.delete(0,"end")
+        self.previous_source = name
+        if name == HUMANO_NAME:
+            self.standard_filters.pack_forget()
+            self.prop_filter.pack_forget()
+            self.humano.filters.pack(before=self.search_bar,fill="x")
+            self.folder_button.pack_forget()
+            self.review_button.configure(text="标注当前示范")
+            self.change_view()
+            return
+        self.humano.filters.pack_forget()
+        self.standard_filters.pack(before=self.search_bar,fill="x")
+        self.folder_button.pack(before=self.review_button,side="right")
+        self.review_button.configure(text="统一分类与质量复审")
         if target:
             self.library_filters['grade'].set('全部')
         self.update_library_choices(reset=bool(target))
@@ -293,8 +329,6 @@ class Review:
             self.prop_filter.pack(before=self.listbox.master,anchor="w",padx=12)
         else:
             self.prop_filter.pack_forget()
-        for name,tab in self.tabs.items():
-            tab.configure(style="Active.TButton" if name==self.source.get() else "TButton")
         variants = (["g1","h1_2"],["g1","soma_uniform","soma_proportional"],["episode"])
         self.variant.configure(values=variants[NAMES.index(self.source.get())])
         self.variant.current(0)
@@ -309,6 +343,10 @@ class Review:
         self.clay_photos.clear()
         self.view_revision += 1
         self.pause()
+        self.humano.plots.pack_forget()
+        self.humano.photos.clear()
+        if isinstance(self.record, HumanoEpisode):
+            self.record.close()
         self.cancel_scan.set()
         self.pair_stop.set()
         self.pairs,self.pair_jobs,self.pair_errors = {},{},{}
@@ -336,7 +374,7 @@ class Review:
         self.scale.configure(to=0)
         self.scale.set(0)
         self.readout.configure(text="—")
-        self.caption.configure(text=f"正在加载 {self.source.get()} · {self.variant.get()}")
+        self.caption.configure(text=f"正在加载 {self.source.get()}…")
         self.resize_stage()
         if target is None:
             self.refresh()
@@ -348,6 +386,9 @@ class Review:
             self.load(target,indexed=True,start_frame=start_frame)
 
     def open_queue(self):
+        if self.source.get() == HUMANO_NAME:
+            self.humano.annotate()
+            return
         if not self.catalog.index.is_file():
             self.status.set(f"质量复审需要本地分类索引 {self.catalog.index}。可直接浏览和播放动作。")
             return
@@ -358,6 +399,9 @@ class Review:
             self.queue = ReviewQueue(self,self.catalog)
 
     def show_quality(self):
+        if isinstance(self.record, HumanoEpisode):
+            self.humano.mark_label()
+            return None
         row = None
         if self.entry and self.catalog.index.exists():
             try:
@@ -446,6 +490,9 @@ class Review:
             self.refresh_pending = True
             return
         name, variant = self.source.get(),self.variant.get()
+        if name == HUMANO_NAME:
+            self.humano.refresh(page)
+            return
         if not available_sources()[NAMES.index(name)]:
             self.caption.configure(text=f"未找到 {name} 数据，请检查数据目录")
             self.status.set(f"当前数据目录 {ROOT}    ·    可用 --data-root 指定其他目录")
@@ -515,7 +562,7 @@ class Review:
         self.items = matches[self.page*size:(self.page+1)*size]
         self.listbox.delete(0,"end")
         grades=self.library_grades
-        if not grades and self.items:
+        if not grades and self.items and name != HUMANO_NAME:
             ids=[clip_id(e) for e in self.items]
             page_grades=self.catalog.grades_for_page(ids)
             grades={e.key:page_grades.get(key) for e,key in zip(self.items,ids)}
@@ -523,7 +570,9 @@ class Review:
             path = Path(e.key)
             label = ("/".join(path.with_suffix("").parts[3:])
                      if e.dataset == NAMES[0] else path.stem)
-            if e.dataset==NAMES[2]:
+            if e.dataset == HUMANO_NAME:
+                label = self.humano.label(e)
+            elif e.dataset==NAMES[2]:
                 label += ("    仅视频    " if path.suffix==".mp4" else "    ")+self.episode_labels.get(path.stem,"任务映射待核")
             grade=grades.get(e.key) or "未评级"
             self.listbox.insert("end",f"  [{grade}]  {label}")
@@ -535,7 +584,7 @@ class Review:
             self.listbox.selection_set(0)
             self.load(self.items[0])
         elif not self.items and self.entry is None:
-            self.caption.configure(text=f"{name} · {self.variant.get()} · 当前筛选无匹配动作")
+            self.caption.configure(text=f"{name} · 当前筛选无匹配动作")
             self.resize_stage()
 
     def turn(self,step):
@@ -562,13 +611,15 @@ class Review:
                 self.load(selected)
 
     def load(self,e,bundle=None,indexed=False,start_frame=0):
-        previous_quality_id = clip_id(self.entry) if self.entry else None
+        previous_quality_id = clip_id(self.entry) if self.entry and self.entry.dataset != HUMANO_NAME else None
         self.cancel_scan.clear()
         if e.dataset==NAMES[1] and not bundle and e.offset<0 and e.variant in self.pair_jobs:
             self.pair_stop.set()
         self.loading_entry = e
         def read():
             nonlocal e,bundle
+            if e.dataset == HUMANO_NAME:
+                return HumanoEpisode(self.humano.library.takes[e.key]), []
             if indexed:
                 uid = hashlib.sha256(e.key.encode()).hexdigest()[:16]
                 for candidate in self.shelves.root.glob("**/"+e.dataset+"/*-"+uid+"/record.json"):
@@ -623,6 +674,8 @@ class Review:
         def ready(result):
             self.loading_entry = None
             if self.next_entry is not None:
+                if result and isinstance(result[0], HumanoEpisode):
+                    result[0].close()
                 next_entry,self.next_entry = self.next_entry,None
                 self.load(next_entry)
                 return
@@ -634,6 +687,14 @@ class Review:
                     self.resize_stage()
                 self.status.set("已停止定位压缩包成员，可选择其他动作")
                 return
+            if isinstance(result[0], HumanoEpisode) and "humano" not in self.scenes:
+                try:
+                    scene = RobotScene("g1", model_path(HUMANO,CACHE), joint_names=JOINT_NAMES)
+                    scene.option.sitegroup[:] = 0
+                    self.scenes["humano"] = scene
+                except Exception:
+                    result[0].close()
+                    raise
             self.pair_stop.set()
             self.pairs,self.pair_jobs,self.pair_errors = {},{},{}
             if self.field_win:
@@ -641,6 +702,8 @@ class Review:
                 self.field_win = None
             self.close_video()
             self.close_depth()
+            if isinstance(self.record, HumanoEpisode):
+                self.record.close()
             self.record,self.media = result
             tactile = getattr(self.record,"tactile",None)
             available = tactile is not None and not tactile.message
@@ -672,7 +735,10 @@ class Review:
                 if enabled:
                     button.pack(side="right",padx=(0,6))
             motion = getattr(self.record,"motion",None)
-            if motion is not None:
+            if isinstance(self.record, HumanoEpisode):
+                self.humano.plots.pack(before=self.transport,fill="x")
+                self.humano.trace = None
+            elif motion is not None:
                 robot = motion.clip.robot
                 if robot not in self.scenes:
                     self.scenes[robot] = RobotScene(robot,resolve_model(robot))
@@ -778,7 +844,9 @@ class Review:
         w,h = max(320,c.winfo_width()),max(240,c.winfo_height())
         c.delete("all")
         body = isinstance(r,Episode) and r.motion is not None and r.valid_body[i] and not self.channels
-        if self.entry.dataset == NAMES[1]:
+        if isinstance(r, HumanoEpisode):
+            self.humano.draw(r, i, w, max(80,c.winfo_height()))
+        elif self.entry.dataset == NAMES[1]:
             self.draw_pairs(w,h,i/r.fps)
         elif isinstance(r,RobotRecord) or body:
             scene = self.scenes[r.motion.clip.robot]
@@ -824,7 +892,10 @@ class Review:
                         x = 15+j*(w-30)/max(1,len(val))
                         c.create_line(x,y,x,y-np.tanh(v)*h/(len(keys)*2.8),fill="#75dad2",width=5)
         self.caption.configure(text=f"{self.entry.dataset}   /   {Path(self.entry.key).name}")
-        self.readout.configure(text=f"{i+1:,} / {r.frames:,}   ·   {i/r.fps:.2f} s")
+        if isinstance(r, HumanoEpisode):
+            self.readout.configure(text=f"帧 {i:,} / {r.frames-1:,}   ·   {i/r.fps:.2f} s")
+        else:
+            self.readout.configure(text=f"{i+1:,} / {r.frames:,}   ·   {i/r.fps:.2f} s")
         self.draw_note()
         self.objects.update(i)
         if self.touch:
@@ -854,6 +925,13 @@ class Review:
 
     def current_note(self):
         r = self.record
+        if isinstance(r, HumanoEpisode):
+            take = r.take
+            initial = {"open":"已打开", "closed":"已关闭"}.get(take.initial, take.initial)
+            title = f"{take.label}   /   {take.fps:g} Hz"
+            if initial:
+                title += f"   /   初始状态 {initial}"
+            return Note(title, r.instructions[self.frame])
         if isinstance(r,Episode) and getattr(r,"task_notes",None) and "task_index" in r.fields:
             return r.task_notes.get(r.raw(self.frame,"task_index"))
         return getattr(r,"note",None)
@@ -982,6 +1060,9 @@ class Review:
             value = self.record.raw(self.frame,field)
         if value is None or not np.size(value):
             c.create_text(w/2,h/2,text="该帧无记录",fill=ui.MUTED)
+            return
+        if isinstance(value,str):
+            c.create_text(w/2,h/2,text=value,fill=ui.TEXT,font=(ui.FONT,14))
             return
         a = np.asarray(value,dtype=float)
         good = a[np.isfinite(a)]
@@ -1184,13 +1265,15 @@ class Review:
 
     def reopen(self,event):
         item = self.tree.identify_row(event.y)
+        if self.source.get() == HUMANO_NAME:
+            return
         if item and (Path(item)/"record.json").is_file() and not self.busy:
             p = self.shelves.inside(Path(item))
             e = Entry(**json.loads((p/"record.json").read_text())["entry"])
             self.load(e,p)
 
     def file_current(self,trash=False):
-        if self.busy or self.entry is None:
+        if self.busy or self.entry is None or self.entry.dataset == HUMANO_NAME:
             return
         try:
             cat = self.shelves.root/TRASH if trash else self.selected_category()
@@ -1255,6 +1338,8 @@ class Review:
             if source.archive:
                 source.archive.close()
         self.close_video()
+        if isinstance(self.record,HumanoEpisode):
+            self.record.close()
         for arc in self.sources.values():
             arc.close()
         for scene in self.scenes.values():
@@ -1268,14 +1353,16 @@ class Review:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="全身动作审核播放器")
-    parser.add_argument("--tactile", type=int, metavar="EPISODE",
+    start = parser.add_mutually_exclusive_group()
+    start.add_argument("--humano", action="store_true", help="直接打开 HUMANO 训练示范")
+    start.add_argument("--tactile", type=int, metavar="EPISODE",
                         help="打开 Humanoid Everyday 指定编号的双手触觉热图，定位到峰值帧")
     args = parser.parse_args()
     if not ROOT.is_dir():
         parser.error(f"数据目录不存在 {ROOT}")
     window = tk.Tk()
     try:
-        Review(window, tactile_episode=args.tactile)
+        Review(window, tactile_episode=args.tactile, humano=args.humano)
     except BlockingIOError:
         messagebox.showinfo("审核","已有审核窗口打开"); sys.exit(0)
     window.mainloop()

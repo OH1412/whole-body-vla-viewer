@@ -8,6 +8,7 @@ ROOT = Path(os.environ.get("VLA_DATA_ROOT") or Path.cwd()).expanduser().resolve(
 PHUMA_ZIP = ROOT / "PHUMA" / "data.zip"
 EVERY = ROOT / "humanoid-everyday-partial"
 SEED = ROOT / "bones-seed"
+HUMANO = Path(os.environ.get("HUMANO_ROOT") or ROOT / "HUMANO").expanduser().resolve()
 CACHE = Path(os.environ.get("VLA_CACHE_DIR") or ROOT / "PHUMA" / ".player_cache").expanduser().resolve()
 
 
