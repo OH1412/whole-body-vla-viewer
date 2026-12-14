@@ -32,6 +32,7 @@ if [[ -n "${PHUMA_PYTHON:-}" ]]; then
     candidates=("$PHUMA_PYTHON")
 else
     candidates=(
+        "$player_dir/.viewer-xft/bin/python"
         "${VIRTUAL_ENV:-/nonexistent}/bin/python"
         "${CONDA_PREFIX:-/nonexistent}/bin/python"
         "$player_dir/.venv/bin/python"

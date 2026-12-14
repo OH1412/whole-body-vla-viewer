@@ -26,6 +26,18 @@ export PHUMA_PYTHON="$(command -v python3)"
 ./play.sh --help
 ```
 
+### Linux 文字出现锯齿
+
+如果中英文都显示成小号点阵字，请检查 Tk 的构建版本。部分 Conda 环境使用 `noxft`，即使系统已安装中文字体，Tk 也可能只显示 `fixed`。在 Linux 上可安装 Noto Sans CJK SC 字体，并在仓库根目录创建支持 Xft 的独立环境：
+
+```bash
+conda create -p ./.viewer-xft --override-channels -c conda-forge python=3.12 'tk=8.6.13=xft*' pip
+./.viewer-xft/bin/python -m pip install -r requirements.txt
+./play.sh --review
+```
+
+若设置了 `PHUMA_PYTHON`，启动脚本会优先使用该解释器。否则优先尝试仓库内的 `.viewer-xft` 环境。切换 Tk 后需重新打开播放器窗口。
+
 ### 没有数据集时先试播
 
 以下示例在临时目录生成一段三秒的 G1 腰部转动。第一条播放命令列出动作，第二条打开三维窗口。首次渲染需要本机 G1 模型或可用网络。生成的文件留在临时目录中。

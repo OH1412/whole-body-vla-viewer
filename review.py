@@ -122,7 +122,7 @@ class Review:
         lib = ttk.Frame(left,padding=(10,6)); lib.pack(fill="both",expand=True)
         self.listbox = tk.Listbox(lib,width=18,exportselection=False,bg=ui.INPUT,fg=ui.TEXT,
                                 selectbackground=ui.HOVER,selectforeground=ui.CYAN,
-                                highlightthickness=0,bd=0,activestyle="none",font=(ui.MONO,10))
+                                highlightthickness=0,bd=0,activestyle="none",font=(ui.FONT,10))
         scroll = ttk.Scrollbar(lib,command=self.listbox.yview)
         scroll.pack(side="right",fill="y")
         horizontal = ttk.Scrollbar(lib,orient="horizontal",command=self.listbox.xview)

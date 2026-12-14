@@ -1,6 +1,6 @@
 """Desktop styles from the data assistant's dark workbench palette."""
 import tkinter as tk
-from tkinter import ttk
+from tkinter import font as tkfont, ttk
 
 PAGE, PANEL, INPUT = "#050916", "#0b1426", "#070e1b"
 LINE, HOVER = "#33485d", "#172b43"
@@ -10,10 +10,21 @@ MONO = "DejaVu Sans Mono"
 
 
 def install(root):
+    global FONT, MONO
+    families = set(tkfont.families(root))
+    candidates = ("Noto Sans CJK SC", "Source Han Sans SC", "WenQuanYi Micro Hei",
+                  "Microsoft YaHei", "PingFang SC")
+    FONT = next((family for family in candidates if family in families),
+                tkfont.nametofont("TkDefaultFont", root=root).actual("family"))
+    MONO = ("DejaVu Sans Mono" if "DejaVu Sans Mono" in families
+            else tkfont.nametofont("TkFixedFont", root=root).actual("family"))
     style = ttk.Style(root)
     style.theme_use("clam")
     root.configure(bg=PAGE)
-    root.option_add("*Font", (FONT, 10))
+    # A global *Font also overrides the heading and timecode styles below.
+    root.option_add("*TEntry.font", (FONT, 10))
+    root.option_add("*TCombobox.font", (FONT, 10))
+    root.option_add("*TCombobox*Listbox.font", (FONT, 10))
     root.option_add("*Toplevel.background", PAGE)
     root.option_add("*TCombobox*Listbox.background", INPUT)
     root.option_add("*TCombobox*Listbox.foreground", TEXT)
@@ -24,8 +35,8 @@ def install(root):
     style.configure("TFrame",background=PANEL)
     style.configure("TLabel",background=PANEL)
     style.configure("Muted.TLabel",foreground=MUTED)
-    style.configure("Heading.TLabel",font=(FONT,14,"bold"))
-    style.configure("Title.TLabel",font=(FONT,19,"bold"))
+    style.configure("Heading.TLabel",font=(FONT,12,"bold"))
+    style.configure("Title.TLabel",font=(FONT,15,"bold"))
     style.configure("Readout.TLabel",foreground=CYAN,font=(MONO,11))
     for kind,bg,fg,active in [
         ("TButton",PANEL,TEXT,HOVER),("Primary.TButton",LIME,INPUT,"#e7ff77"),
