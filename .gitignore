@@ -1,0 +1,12 @@
+# Track only top-level viewer sources, tests and documentation.
+/*
+!/.gitignore
+!/README.md
+!/requirements.txt
+!/play.sh
+!/player.py
+!/build_bones_index.py
+!/adapt_motion.py
+!/review*.py
+!/viewer_paths.py
+!/test_*.py
