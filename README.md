@@ -7,6 +7,7 @@
 | PHUMA | G1、H1-2 的浮动基座、关节姿态和轨迹，支持筛选、变速、截图和视频导出 |
 | BONES-SEED | 同一动作的 G1 和两种 SOMA 表示，可对齐播放并查看交互标注 |
 | Humanoid Everyday | 实测机器人姿态、第一视角视频、深度、点云、原始字段和 Dex3-1 双手触觉热图 |
+| HUMANO | G1 + Dex3 仿真训练示范，43 个关节、同步第一视角、动作曲线和本地审核标注 |
 
 ## 快速开始
 
@@ -25,6 +26,18 @@ export PHUMA_PYTHON="$(command -v python3)"
 ./play.sh --review --help
 ./play.sh --help
 ```
+
+### Linux 文字出现锯齿
+
+如果中英文都显示成小号点阵字，请检查 Tk 的构建版本。部分 Conda 环境使用 `noxft`，即使系统已安装中文字体，Tk 也可能只显示 `fixed`。在 Linux 上可安装 Noto Sans CJK SC 字体，并在仓库根目录创建支持 Xft 的独立环境：
+
+```bash
+conda create -p ./.viewer-xft --override-channels -c conda-forge python=3.12 'tk=8.6.13=xft*' pip
+./.viewer-xft/bin/python -m pip install -r requirements.txt
+./play.sh --review
+```
+
+若设置了 `PHUMA_PYTHON`，启动脚本会优先使用该解释器。否则优先尝试仓库内的 `.viewer-xft` 环境。切换 Tk 后需重新打开播放器窗口。
 
 ### 没有数据集时先试播
 
@@ -50,6 +63,19 @@ python3 adapt_motion.py "$demo/demo.csv" --demo --robot g1 --fps 30 --output "$d
 ```bash
 ./play.sh --data-root /path/to/datasets --tactile 3512
 ```
+
+### HUMANO 训练示范
+
+安装 `requirements.txt` 中的 PyAV 后，点击 **HUMANO** 或使用下面的命令。默认读取数据根目录下的 `HUMANO/`，也可将 `HUMANO_ROOT` 指向包含 `data/` 和 `resources/` 的[发布目录](https://huggingface.co/datasets/Symbiosis-Robotics/HUMANO)。审核记录写到可写的 `--data-root` 目录。
+
+```bash
+HUMANO_ROOT=/path/to/release ./play.sh --data-root /path/to/datasets --humano
+```
+
+- 保留 `data/<suite>/<task>.zip` 和 `resources/unitree-g1-urdf.zip`。任务包只读，首次使用时将 G1 的 MJCF 和网格缓存到 `VLA_CACHE_DIR`。仅列出 `train/` 下的示范，评测初始状态不进入动作库。
+- 按套件、任务、审核状态筛选。搜索框支持任务名、英文指令、初始条件、示范编号和备注。比如输入 `condition AppleToDrawer 000025`。用左键拖动三维区旋转，滚轮缩放。左侧模型按记录的基座与 43 维关节角做运动学回放，交互物体见右侧原始视频。
+- 帧号从 0 起，与 Parquet 的 `frame_index` 一致。曲线可选观测关节角、64 维 SONIC 编码或双手目标，点击或拖动可定位到相应时刻。手指状态与动作目标按各自字段的原始顺序命名，关节姿态按模型关节名称写入。
+- 点击 **标注当前示范** 可记录正常、待复核、异常或未审核，以及备注和当前帧。每段保留最新一次标注，重新打开标注窗口可跳回该帧。数据保存在 `统一分类/HUMANO.sqlite`，以发布版本、套件、任务和示范号区分。缺少 `manifest.json` 时，以所在目录的实际路径区分版本。
 
 ### 本地目录
 

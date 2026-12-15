@@ -7,5 +7,6 @@ pyarrow
 indexed_gzip
 opencv-python
 PyOpenGL
+av>=12
 # Optional, used only by build_bones_index.py
 # rapidgzip
