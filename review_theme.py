@@ -66,3 +66,70 @@ def heading(parent,title):
     tk.Frame(row,bg=CYAN,width=3,height=15).pack(side="left",padx=(0,9))
     ttk.Label(row,text=title,style="Heading.TLabel").pack(side="left")
     return row
+
+
+def jump_dialog(parent, current, pages, on_jump, page_hint=None):
+    """Present one-based page numbers while keeping the review index zero-based."""
+    win = tk.Toplevel(parent)
+    win.withdraw()
+    win.title("跳页")
+    win.transient(parent)
+    win.resizable(False, False)
+    card = panel(win)
+    card.pack(fill="both", expand=True)
+    header = heading(card, "跳至指定页")
+    ttk.Label(header, text=f"当前第 {current+1} 页", style="Muted.TLabel").pack(side="right")
+    body = ttk.Frame(card, padding=(16, 4, 16, 15))
+    body.pack(fill="x")
+    row = ttk.Frame(body)
+    row.pack(fill="x")
+    value = tk.StringVar(win, value=str(current+1))
+    entry = ttk.Entry(row, width=9, justify="center", font=(MONO, 13), textvariable=value)
+    entry.pack(side="left", fill="x", expand=True)
+    ttk.Label(row, text=f" /  {pages} 页", style="Muted.TLabel").pack(side="left", padx=(10, 0))
+    feedback = ttk.Label(body, width=37, wraplength=315, justify="left")
+    feedback.pack(fill="x", pady=(8, 14))
+    actions = ttk.Frame(body)
+    actions.pack(fill="x")
+
+    def target():
+        digits = value.get().strip().lstrip("0")
+        if digits.isdecimal() and len(digits) <= len(str(pages)):
+            number = int(digits)
+            if 1 <= number <= pages:
+                return number - 1
+        return None
+
+    def update(*_):
+        index = target()
+        if index is None:
+            feedback.configure(text=f"请输入 1 至 {pages} 之间的整数", foreground=RED)
+        else:
+            text = page_hint(index) if page_hint else f"前往第 {index+1} 页"
+            feedback.configure(text=text, foreground=CYAN)
+
+    def submit(event=None):
+        index = target()
+        if index is None:
+            entry.focus_set()
+            entry.selection_range(0, "end")
+            return
+        win.destroy()
+        on_jump(index)
+
+    ttk.Button(actions, text="跳转", style="Primary.TButton", command=submit).pack(side="right")
+    ttk.Button(actions, text="取消", command=win.destroy).pack(side="right", padx=8)
+    value.trace_add("write", update)
+    update()
+    entry.bind("<Return>", submit)
+    entry.bind("<KP_Enter>", submit)
+    win.bind("<Escape>", lambda _: win.destroy())
+    win.update_idletasks()
+    x = parent.winfo_rootx() + (parent.winfo_width()-win.winfo_reqwidth())//2
+    y = parent.winfo_rooty() + (parent.winfo_height()-win.winfo_reqheight())//2
+    win.geometry(f"+{max(0,x)}+{max(0,y)}")
+    win.deiconify()
+    win.wait_visibility()
+    win.grab_set()
+    entry.focus_set()
+    entry.selection_range(0, "end")

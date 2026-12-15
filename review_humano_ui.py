@@ -123,16 +123,18 @@ class HumanoPanel:
         if not self.pages:
             self.current_task.configure(text="")
             return []
+        self.current_task.configure(text=self.page_hint(page))
+        return self.pages[page]
+
+    def page_hint(self, page):
         entries = self.pages[page]
         take = self.library.takes[entries[0].key]
-        suite = SUITES[take.archive.parent.name]
-        self.current_task.configure(text=f"{suite} / {take.label}   ·   {len(entries)} 段")
-        return entries
+        return f"{SUITES[take.archive.parent.name]} / {take.label}   ·   {len(entries)} 段"
 
     def label(self, entry):
         take = self.library.takes[entry.key]
         initial = {"open": "已打开", "closed": "已关闭"}.get(take.initial, take.initial)
-        return f"{take.episode:03d}    {take.frames/take.fps:.2f} s    {initial}"
+        return f"{take.number}   EP {take.episode:03d}   {take.frames/take.fps:.2f} s   {initial}"
 
     def annotate(self):
         app = self.app
@@ -147,7 +149,7 @@ class HumanoPanel:
         dialog.resizable(False, False)
         box = ttk.Frame(dialog, padding=18)
         box.pack(fill="both", expand=True)
-        ttk.Label(box, text=f"{take.label} / {take.episode:03d}", style="Heading.TLabel").pack(anchor="w")
+        ttk.Label(box, text=f"{take.number}   {take.label} / EP {take.episode:03d}", style="Heading.TLabel").pack(anchor="w")
         frame = app.frame
         ttk.Label(box, text=f"当前帧 {frame}   /   {frame/take.fps:.2f} s", style="Muted.TLabel").pack(anchor="w")
         choice = tk.StringVar(value=grade)

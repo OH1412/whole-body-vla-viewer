@@ -607,12 +607,10 @@ class Review:
             self.show_page(max(0,self.page+step))
 
     def jump_page(self):
-        if not self.busy and getattr(self,"matches",None):
-            pages = self.page_count()
-            page = simpledialog.askinteger("跳页",f"输入页码（1–{pages}）",minvalue=1,maxvalue=pages,
-                                           initialvalue=self.page+1,parent=self.root)
-            if page:
-                self.show_page(page-1)
+        if self.busy or not getattr(self, "matches", None):
+            return
+        hint = self.humano.page_hint if self.source.get() == HUMANO_NAME else None
+        ui.jump_dialog(self.root, self.page, self.page_count(), self.show_page, hint)
 
     def select(self,_):
         sel = self.listbox.curselection()
@@ -906,10 +904,11 @@ class Review:
                     if np.isfinite(v):
                         x = 15+j*(w-30)/max(1,len(val))
                         c.create_line(x,y,x,y-np.tanh(v)*h/(len(keys)*2.8),fill="#75dad2",width=5)
-        self.caption.configure(text=f"{self.entry.dataset}   /   {Path(self.entry.key).name}")
         if isinstance(r, HumanoEpisode):
+            self.caption.configure(text=f"{r.take.number}   /   {Path(self.entry.key).name}")
             self.readout.configure(text=f"帧 {i:,} / {r.frames-1:,}   ·   {i/r.fps:.2f} s")
         else:
+            self.caption.configure(text=f"{self.entry.dataset}   /   {Path(self.entry.key).name}")
             self.readout.configure(text=f"{i+1:,} / {r.frames:,}   ·   {i/r.fps:.2f} s")
         self.draw_note()
         self.objects.update(i)

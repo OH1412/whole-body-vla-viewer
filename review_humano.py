@@ -1,6 +1,6 @@
 """HUMANO v1 training episodes. Original archives are opened read-only."""
 from contextlib import closing
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 import hashlib
 import io
@@ -67,6 +67,11 @@ class Take:
     initial: str
     parquet: str
     video: str
+    ordinal: int = 0
+
+    @property
+    def number(self):
+        return f"#{self.ordinal:04d}"
 
     @property
     def key(self):
@@ -126,7 +131,8 @@ class Library:
                 if cancel.is_set():
                     return None
                 for take in read_index(path, path.stat().st_mtime_ns):
-                    result[take.key] = take
+                    # Number the full library before applying suite, task or review filters.
+                    result[take.key] = replace(take, ordinal=len(result) + 1)
         if not result:
             raise FileNotFoundError(f"未找到训练任务包：{policies}。请设置 HUMANO_ROOT。")
         return result
@@ -153,7 +159,15 @@ class Library:
 
     def search(self, suite, task, grade, words):
         entries, grades = [], {}
+        numbers, keywords = set(), []
+        for word in words:
+            if word.startswith("#") and word[1:].isascii() and word[1:].isdigit():
+                numbers.add(word[1:].lstrip("0"))
+            else:
+                keywords.append(word)
         for key, take in self.takes.items():
+            if numbers and str(take.ordinal) not in numbers:
+                continue
             if suite and take.archive.parent.name != suite:
                 continue
             if task and take.archive.stem != task:
@@ -162,7 +176,7 @@ class Library:
             if grade and grade != value:
                 continue
             text = f"{key} {take.instruction} {take.initial} {note}".casefold()
-            if all(word in text for word in words):
+            if all(word in text for word in keywords):
                 entries.append(Entry(SOURCE, key, "g1"))
                 grades[key] = value
         return entries, grades
