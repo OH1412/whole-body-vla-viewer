@@ -167,6 +167,14 @@ class Library:
                 grades[key] = value
         return entries, grades
 
+    def task_pages(self, entries):
+        # The same task name can occur in several suites. Each ZIP is one task.
+        pages = {}
+        for entry in entries:
+            archive = self.takes[entry.key].archive
+            pages.setdefault(archive, []).append(entry)
+        return list(pages.values())
+
 
 class FrameVideo:
     """Decode on demand, seek from a preceding keyframe, and verify the presentation time."""

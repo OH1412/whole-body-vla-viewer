@@ -24,6 +24,7 @@ class HumanoPanel:
     def __init__(self, app, left, stage):
         self.app = app
         self.library = Library(HUMANO, ROOT / "统一分类" / "HUMANO.sqlite")
+        self.pages = []
         self.filters = ttk.Frame(left, padding=(12, 3))
         self.filters.columnconfigure(1, weight=1)
         self.suite = self.selector(0, "套件", self.suite_changed)
@@ -32,6 +33,9 @@ class HumanoPanel:
         self.grade.configure(values=(ALL, *GRADES))
         self.summary = ttk.Label(self.filters, style="Muted.TLabel")
         self.summary.grid(row=3, columnspan=2, sticky="w", pady=(8, 3))
+        self.current_task = ttk.Label(self.filters, foreground=ui.CYAN, wraplength=270)
+        self.current_task.grid(row=4, columnspan=2, sticky="w", pady=(0, 3))
+        self.filters.bind("<Configure>", lambda e: self.current_task.configure(wraplength=max(120,e.width-28)))
         self.plots = ttk.Frame(stage, padding=(14, 0, 14, 6))
         line = ttk.Frame(self.plots)
         line.pack(fill="x")
@@ -111,17 +115,24 @@ class HumanoPanel:
         grade = self.grade.get()
         app.matches, app.library_grades = self.library.search(
             suite, task, None if grade == ALL else grade, app.query.get().casefold().split())
-        tasks = {self.library.takes[e.key].archive for e in app.matches}
-        self.summary.configure(text=f"{len(tasks)} 个任务   /   {len(app.matches):,} 段示范")
+        self.pages = self.library.task_pages(app.matches)
+        self.summary.configure(text=f"{len(self.pages)} 个任务   /   {len(app.matches):,} 段示范")
         app.show_page(page)
+
+    def page_items(self, page):
+        if not self.pages:
+            self.current_task.configure(text="")
+            return []
+        entries = self.pages[page]
+        take = self.library.takes[entries[0].key]
+        suite = SUITES[take.archive.parent.name]
+        self.current_task.configure(text=f"{suite} / {take.label}   ·   {len(entries)} 段")
+        return entries
 
     def label(self, entry):
         take = self.library.takes[entry.key]
-        prefix = SUITES[take.archive.parent.name] + "  " if self.suite.get() == ALL else ""
-        if self.task.get() != ALL:
-            initial = {"open": "已打开", "closed": "已关闭"}.get(take.initial, take.initial)
-            return f"{prefix}{take.episode:03d}    {take.frames/take.fps:.2f} s    {initial}"
-        return f"{prefix}{take.episode:03d}   {take.label}"
+        initial = {"open": "已打开", "closed": "已关闭"}.get(take.initial, take.initial)
+        return f"{take.episode:03d}    {take.frames/take.fps:.2f} s    {initial}"
 
     def annotate(self):
         app = self.app

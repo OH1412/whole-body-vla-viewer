@@ -33,6 +33,7 @@ from review_pair import VARIANTS, LABELS, PairSource, paired_paths, seed_table
 import review_theme as ui
 
 TRASH = "审核回收站"
+PAGE_SIZE = 150
 
 
 def videos(path):
@@ -354,6 +355,8 @@ class Review:
         self.entry = self.record = self.bundle = None
         self.media = []
         self.items,self.matches,self.page = [],[],0
+        self.humano.pages = []
+        self.humano.current_task.configure(text="")
         self.library_grades = {}
         self.listbox.delete(0,"end")
         self.page_label.configure(text="—")
@@ -556,10 +559,20 @@ class Review:
             self.show_page(page)
         self.job("读取动作目录…",scan,show)
 
+    def page_count(self):
+        if self.source.get() == HUMANO_NAME:
+            return len(self.humano.pages)
+        return math.ceil(len(self.matches)/PAGE_SIZE)
+
     def show_page(self,page):
-        name,matches,size = self.source.get(),self.matches,150
-        self.page = min(page,max(0,(len(matches)-1)//size))
-        self.items = matches[self.page*size:(self.page+1)*size]
+        name,matches = self.source.get(),self.matches
+        pages = self.page_count()
+        self.page = max(0,min(page,pages-1))
+        if name == HUMANO_NAME:
+            self.items = self.humano.page_items(self.page)
+        else:
+            start = self.page*PAGE_SIZE
+            self.items = matches[start:start+PAGE_SIZE]
         self.listbox.delete(0,"end")
         grades=self.library_grades
         if not grades and self.items and name != HUMANO_NAME:
@@ -578,10 +591,12 @@ class Review:
             self.listbox.insert("end",f"  [{grade}]  {label}")
             if self.entry and self.entry.dataset==e.dataset and self.entry.key==e.key:
                 self.listbox.selection_set(i)
-        self.page_label.configure(text=f"{self.page+1} / {max(1,math.ceil(len(matches)/size))}")
+        self.page_label.configure(text=f"{self.page+1 if pages else 0} / {pages}")
         self.status.set(f"{name} · 匹配 {len(matches):,} 条 · 本页 {len(self.items)} 条 · 点击页码跳转")
-        if self.items and self.entry is None and not self.refresh_pending and not self.busy:
+        need_preview = self.entry is None or (name == HUMANO_NAME and self.entry not in self.items)
+        if self.items and need_preview and not self.refresh_pending and not self.busy:
             self.listbox.selection_set(0)
+            self.listbox.see(0)
             self.load(self.items[0])
         elif not self.items and self.entry is None:
             self.caption.configure(text=f"{name} · 当前筛选无匹配动作")
@@ -593,7 +608,7 @@ class Review:
 
     def jump_page(self):
         if not self.busy and getattr(self,"matches",None):
-            pages = math.ceil(len(self.matches)/150)
+            pages = self.page_count()
             page = simpledialog.askinteger("跳页",f"输入页码（1–{pages}）",minvalue=1,maxvalue=pages,
                                            initialvalue=self.page+1,parent=self.root)
             if page:

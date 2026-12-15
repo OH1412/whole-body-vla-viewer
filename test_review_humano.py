@@ -41,6 +41,9 @@ class HumanoIndexTests(unittest.TestCase):
             library = Library(root, db)
             library.takes = library.scan(Event())
             self.assertEqual(len(library.takes), 2)
+            entries, _ = library.search(None, None, None, ["box"])
+            self.assertEqual(library.task_pages(entries), [[entries[0]], [entries[1]]])
+            self.assertEqual(library.task_pages([]), [])
             clips, _ = library.search("basic", None, None, ["box","open"])
             self.assertEqual(len(clips), 1)
             library.save(clips[0].key, "待复核", 9, "抓取")
@@ -49,6 +52,7 @@ class HumanoIndexTests(unittest.TestCase):
             other.marks = other.decisions()
             self.assertEqual(other.marks[clips[0].key], ("待复核",9,"抓取"))
             self.assertEqual(other.search(None,None,"待复核",["抓取"])[0], clips)
+            self.assertEqual(other.task_pages(clips), [clips])
             self.assertEqual(len(other.search("spatial",None,"未审核",[])[0]), 1)
             other.revision = "another-release"
             self.assertEqual(other.decisions(), {})
